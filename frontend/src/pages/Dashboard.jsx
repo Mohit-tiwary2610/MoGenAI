@@ -49,11 +49,50 @@ const COLORS = [
   "#3b82f6",
 ];
 
-const PROVIDER_META = {
-  gemini: { label: "Gemini 2.0 Flash", color: "#4285F4", short: "Gemini" },
-  groq: { label: "Groq · Llama 3.3", color: "#F55036", short: "Groq" },
-  cerebras: { label: "Cerebras · Llama", color: "#9B59B6", short: "Cerebras" },
-  none: { label: "No provider", color: "#64748b", short: "None" },
+// Provider names and colours. The model name itself comes from /api/status,
+// so this file never needs to change when a model is swapped.
+const PROVIDER_COLORS = {
+  gemini: "#4285F4",
+  groq: "#F55036",
+  cerebras: "#9B59B6",
+  openrouter: "#6366F1",
+  openrouter_b: "#6366F1",
+  openrouter_c: "#6366F1",
+  nvidia: "#76B900",
+  github: "#8B949E",
+  mistral: "#FA520F",
+};
+
+const PROVIDER_NAMES = {
+  gemini: "Gemini",
+  groq: "Groq",
+  cerebras: "Cerebras",
+  openrouter: "OpenRouter",
+  openrouter_b: "OpenRouter 2",
+  openrouter_c: "OpenRouter 3",
+  nvidia: "NVIDIA",
+  github: "GitHub",
+  mistral: "Mistral",
+};
+
+const providerName = (n) => PROVIDER_NAMES[n] || n || "AI";
+const providerColor = (n) => PROVIDER_COLORS[n] || "#64748b";
+const shortModel = (m) =>
+  (m || "").replace(/^models\//, "").split("/").pop().replace(":free", "");
+
+// 7245800 -> "7.2M", 52000 -> "52K"
+const fmtNum = (v) => {
+  const n = Number(v);
+  if (!isFinite(n)) return v;
+  const a = Math.abs(n);
+  if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 0 : 1) + "M";
+  if (a >= 1e3) return (n / 1e3).toFixed(0) + "K";
+  return String(n);
+};
+
+const shortLabel = (s) => {
+  const t = String(s);
+  return t.length > 11 ? t.slice(0, 10) + "..." : t;
 };
 
 const TrendIcon = ({ trend }) => {
@@ -66,38 +105,47 @@ const TrendIcon = ({ trend }) => {
 const ProviderBar = ({ status }) => {
   if (!status) return null;
   const { active_provider, providers } = status;
-  const meta = PROVIDER_META[active_provider] || PROVIDER_META.none;
+  const activeInfo = providers ? providers[active_provider] : null;
+  const activeColor = providerColor(active_provider);
+  const label = activeInfo
+    ? `${providerName(active_provider)} - ${shortModel(activeInfo.model)}`
+    : "No provider";
   return (
     <div className="provider-bar">
       <div className="provider-active">
-        <span className="provider-dot" style={{ background: meta.color }} />
+        <span className="provider-dot" style={{ background: activeColor }} />
         <span>
-          AI: <strong>{meta.label}</strong>
+          AI: <strong>{label}</strong>
         </span>
       </div>
       <div className="provider-chips">
-        {Object.entries(providers).map(([name, info]) => {
-          const m = PROVIDER_META[name] || PROVIDER_META.none;
-          const isActive = name === active_provider;
-          return (
-            <span
-              key={name}
-              className={`provider-chip ${isActive ? "chip-active" : ""} ${!info.available ? "chip-down" : ""}`}
-              title={info.last_error || `${info.calls} calls`}
-              style={isActive ? { borderColor: m.color, color: m.color } : {}}
-            >
-              {info.available ? (
-                <CheckCircle2 size={10} />
-              ) : (
-                <XCircle size={10} />
-              )}
-              {m.short}
-              {info.calls > 0 && (
-                <span className="chip-count">{info.calls}</span>
-              )}
-            </span>
-          );
-        })}
+        {Object.entries(providers || {})
+          .filter(([, info]) => info.configured !== false)
+          .map(([name, info]) => {
+            const color = providerColor(name);
+            const isActive = name === active_provider;
+            return (
+              <span
+                key={name}
+                className={`provider-chip ${isActive ? "chip-active" : ""} ${!info.available ? "chip-down" : ""}`}
+                title={
+                  info.last_error ||
+                  `${shortModel(info.model)} - ${info.calls} calls`
+                }
+                style={isActive ? { borderColor: color, color } : {}}
+              >
+                {info.available ? (
+                  <CheckCircle2 size={10} />
+                ) : (
+                  <XCircle size={10} />
+                )}
+                {providerName(name)}
+                {info.calls > 0 && (
+                  <span className="chip-count">{info.calls}</span>
+                )}
+              </span>
+            );
+          })}
       </div>
     </div>
   );
@@ -111,6 +159,8 @@ const ChartBlock = ({ chart, idx, theme }) => {
   }));
   const color = COLORS[idx % COLORS.length];
   const isDark = theme === "dark";
+  // With many categories, tilt the labels so every one is shown.
+  const rotate = data.length > 5;
 
   const tip = {
     background: isDark ? "#1e1a30" : "#ffffff",
@@ -125,6 +175,30 @@ const ChartBlock = ({ chart, idx, theme }) => {
   const gridColor = isDark ? "rgba(255,255,255,0.06)" : "rgba(100,80,180,0.07)";
   const legendColor = isDark ? "#ede9f8" : "#1a1535";
 
+  const xAxis = (
+    <XAxis
+      dataKey="name"
+      tick={{ fill: tickColor, fontSize: 11 }}
+      axisLine={false}
+      tickLine={false}
+      interval={0}
+      angle={rotate ? -30 : 0}
+      textAnchor={rotate ? "end" : "middle"}
+      height={rotate ? 56 : 30}
+      tickFormatter={shortLabel}
+    />
+  );
+  const yAxis = (
+    <YAxis
+      tick={{ fill: tickColor, fontSize: 11 }}
+      axisLine={false}
+      tickLine={false}
+      width={52}
+      tickFormatter={fmtNum}
+    />
+  );
+  const valueFormatter = (v) => [Number(v).toLocaleString(), "Value"];
+
   return (
     <div
       className="chart-card animate-fade-up"
@@ -134,7 +208,7 @@ const ChartBlock = ({ chart, idx, theme }) => {
         <BarChart3 size={15} />
         <span>{chart.title}</span>
       </div>
-      <ResponsiveContainer width="100%" height={200}>
+      <ResponsiveContainer width="100%" height={220}>
         {chart.type === "pie" ? (
           <PieChart>
             <Pie
@@ -178,29 +252,20 @@ const ChartBlock = ({ chart, idx, theme }) => {
         ) : chart.type === "line" ? (
           <LineChart
             data={data}
-            margin={{ top: 5, right: 12, bottom: 5, left: 0 }}
+            margin={{ top: 5, right: 12, bottom: 5, left: 4 }}
           >
             <CartesianGrid
               strokeDasharray="3 3"
               stroke={gridColor}
               vertical={false}
             />
-            <XAxis
-              dataKey="name"
-              tick={{ fill: tickColor, fontSize: 11 }}
-              axisLine={false}
-              tickLine={false}
-            />
-            <YAxis
-              tick={{ fill: tickColor, fontSize: 11 }}
-              axisLine={false}
-              tickLine={false}
-              width={40}
-            />
+            {xAxis}
+            {yAxis}
             <Tooltip
               contentStyle={tip}
               labelStyle={{ color: legendColor, fontWeight: 700 }}
               itemStyle={{ color: legendColor }}
+              formatter={valueFormatter}
             />
             <Line
               type="monotone"
@@ -213,29 +278,20 @@ const ChartBlock = ({ chart, idx, theme }) => {
         ) : (
           <BarChart
             data={data}
-            margin={{ top: 5, right: 12, bottom: 5, left: 0 }}
+            margin={{ top: 5, right: 12, bottom: 5, left: 4 }}
           >
             <CartesianGrid
               strokeDasharray="3 3"
               stroke={gridColor}
               vertical={false}
             />
-            <XAxis
-              dataKey="name"
-              tick={{ fill: tickColor, fontSize: 11 }}
-              axisLine={false}
-              tickLine={false}
-            />
-            <YAxis
-              tick={{ fill: tickColor, fontSize: 11 }}
-              axisLine={false}
-              tickLine={false}
-              width={40}
-            />
+            {xAxis}
+            {yAxis}
             <Tooltip
               contentStyle={tip}
               labelStyle={{ color: legendColor, fontWeight: 700 }}
               itemStyle={{ color: legendColor }}
+              formatter={valueFormatter}
             />
             <Bar
               dataKey="value"
@@ -319,6 +375,8 @@ export default function Dashboard({ fileMeta, onBack, theme, onThemeToggle }) {
     }
     setLoading(false);
   };
+
+  const activeColor = provStatus ? providerColor(provStatus.active_provider) : "#64748b";
 
   return (
     <div className="dashboard">
@@ -453,13 +511,13 @@ export default function Dashboard({ fileMeta, onBack, theme, onThemeToggle }) {
               <span
                 className="chat-provider-badge"
                 style={{
-                  background: `${PROVIDER_META[provStatus.active_provider]?.color}15`,
-                  color: PROVIDER_META[provStatus.active_provider]?.color,
-                  borderColor: `${PROVIDER_META[provStatus.active_provider]?.color}40`,
+                  background: `${activeColor}15`,
+                  color: activeColor,
+                  borderColor: `${activeColor}40`,
                 }}
               >
                 <Activity size={10} />
-                {PROVIDER_META[provStatus.active_provider]?.short || "AI"}
+                {providerName(provStatus.active_provider)}
               </span>
             )}
           </div>
@@ -495,7 +553,7 @@ export default function Dashboard({ fileMeta, onBack, theme, onThemeToggle }) {
                       ))}
                       {msg.provider && (
                         <span className="source-chip provider-source-chip">
-                          via {PROVIDER_META[msg.provider]?.short}
+                          via {providerName(msg.provider)}
                         </span>
                       )}
                     </div>
